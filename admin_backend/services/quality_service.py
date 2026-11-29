@@ -5,6 +5,7 @@ Only returns REAL data from actual judge scores and human reviews - no seeded/fa
 import json
 import logging
 import os
+import re
 import uuid
 from typing import Dict, List, Optional
 
@@ -17,6 +18,37 @@ from admin_backend.models.quality import (
 )
 
 log = logging.getLogger("admin_backend.quality")
+
+TRUNCATION_PATTERNS = [
+    r"cut[s]?\s+off",
+    r"incomplete",
+    r"abruptly",
+    r"not\s+finish(ed)?",
+    r"final\s+section\s+is\s+cut",
+    r"ending\s+abruptly",
+]
+
+
+def _detect_suspected_truncation(comment: str, text: Optional[str] = None) -> tuple[bool, Optional[str]]:
+    """
+    Heuristic detection for suspected report truncation.
+    Does NOT claim exact ground truth; explicitly flags as a heuristic indicator.
+    """
+    if comment:
+        lower_comment = comment.lower()
+        for p in TRUNCATION_PATTERNS:
+            m = re.search(p, lower_comment)
+            if m:
+                return True, f"Heuristic: Judge commentary explicitly noted '{m.group(0)}'"
+
+    if text and len(text) > 50:
+        stripped = text.strip()
+        if not re.search(r'[\.!?\)"\'>\*\~`\]]$', stripped):
+            return True, "Heuristic: Text appears to end without concluding sentence punctuation"
+        if stripped.count("```") % 2 != 0:
+            return True, "Heuristic: Unclosed markdown code fence detected at end of report"
+
+    return False, None
 
 
 def _is_valid_uuid(val: str) -> bool:
@@ -117,7 +149,11 @@ class QualityService:
                     except json.JSONDecodeError:
                         continue
 
+                    is_failed = "error" in data or data.get("overall") is None
+                    err_msg = data.get("error")
+
                     comment = data.get("comment", "")
+                    suspected, trunc_reason = _detect_suspected_truncation(comment)
 
                     record = JudgeScoreRecord(
                         id=str(data.get("id") or f"score-{idx+1}"),
@@ -128,6 +164,10 @@ class QualityService:
                         clarity=data.get("clarity"),
                         overall=float(data["overall"]) if data.get("overall") is not None else None,
                         comment=comment,
+                        is_failed_grading=is_failed,
+                        error_message=err_msg,
+                        suspected_truncated=suspected,
+                        truncation_reason=trunc_reason,
                     )
                     records.append(record)
         except Exception as e:
@@ -140,6 +180,10 @@ class QualityService:
         records = self.load_judge_records()
 
         # Apply filters
+        if filter_opts.only_failed:
+            records = [r for r in records if r.is_failed_grading]
+        if filter_opts.only_suspected_truncated:
+            records = [r for r in records if r.suspected_truncated]
         if filter_opts.min_overall is not None:
             records = [r for r in records if r.overall is not None and r.overall >= filter_opts.min_overall]
         if filter_opts.max_overall is not None:
@@ -267,6 +311,7 @@ class QualityService:
         )
 
         low_scores = sum(1 for r in successful if r.overall is not None and r.overall < 7.0)
+        suspected_trunc = sum(1 for r in records if r.suspected_truncated)
 
         return QualitySummary(
             total_records=total,
@@ -277,6 +322,7 @@ class QualityService:
             average_accuracy=avg_acc,
             average_clarity=avg_cla,
             low_scoring_count=low_scores,
+            suspected_truncated_count=suspected_trunc,
             human_reviews_count=human_count,
         )
 

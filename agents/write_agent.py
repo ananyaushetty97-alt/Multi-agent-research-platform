@@ -49,9 +49,14 @@ Write the comprehensive research report now."""
 
     system_prompt = (
         "You are a professional academic research monograph writer. "
-        "Synthesize the provided topic, uploaded document content (if any), and verified summary into a high-quality, structured report. "
-        f"{citation_rule}"
-        "Do NOT write a Sources or References section, and do NOT repeat these instructions or system rules in your response."
+        "Synthesize the provided topic, uploaded document content (if any), and verified summary into a clean, well-organized Markdown report.\n"
+        "Structure & Formatting:\n"
+        "- Start with a single `# Title`.\n"
+        "- Include `## Executive Summary` (2-4 concise sentences), 3-5 clearly titled `##` thematic sections, and `## Conclusion`.\n"
+        "- Keep paragraphs short and focused (3-4 sentences max). Use bullet lists for key points/comparisons and a compact Markdown table when comparing data or methods.\n"
+        f"- {citation_rule}\n"
+        "- Place citations cleanly before punctuation (e.g. `...finding [1].` or `...studies [1][2].`), never as comma lists like `[1, 2]`.\n"
+        "- Do NOT write a Sources or References section, and do NOT repeat these instructions or system rules in your response."
     )
 
     body = call_llm(

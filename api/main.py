@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import llm_link
+from agents.citation_utils import finalize_report_citations, normalize_citations
 from guardrails.checks import check_input, check_output, mask_pii, MIN_REPORT_LEN
 from evaluation.judge import grade_report, score_history
 from api import integration as parts
@@ -454,6 +455,7 @@ def generate(
             except Exception as e:
                 log.warning(f"Failed to log user activity: {e}")
 
+            c_report, c_results = finalize_report_citations(c_report, c_results)
             return ReportResponse(session_id=session_id, report_id=report_id, topic=req.topic, intent="new_research",
                                   report=c_report, sources=_sources_from(c_results, c_report), cached=True,
                                   score=c_score, seconds=round(time.time() - start, 2))
@@ -521,6 +523,10 @@ def generate(
     intent = (result.get("intent") if is_dict else None) or "new_research"
     search_results = result.get("search_results") if is_dict else None
     verified = result.get("is_verified", True) if is_dict else True
+    if intent == "question":
+        report, search_results = normalize_citations(report, search_results)
+    else:
+        report, search_results = finalize_report_citations(report, search_results)
 
     # Log report_generated for authenticated user
     if current_user:
@@ -1029,6 +1035,7 @@ async def generate_with_files(
                 duration_ms=round((time.time() - start) * 1000, 2),
                 cache_hit=True,
             )
+            c_report, c_results = finalize_report_citations(c_report, c_results)
             return ReportResponse(session_id=session_id, report_id=report_id, topic=topic, intent="new_research",
                                   report=c_report, sources=_sources_from(c_results, c_report), cached=True,
                                   score=c_score, seconds=round(time.time() - start, 2))
@@ -1070,11 +1077,15 @@ async def generate_with_files(
         log.exception("pipeline failed")
         raise HTTPException(status_code=500, detail=f"Pipeline error: {e}")
 
-    report = parts.report_to_text(result)
+    report = sanitize_report(parts.report_to_text(result))
     is_dict = isinstance(result, dict)
     intent = (result.get("intent") if is_dict else None) or "new_research"
     search_results = result.get("search_results") if is_dict else None
     verified = result.get("is_verified", True) if is_dict else True
+    if intent == "question":
+        report, search_results = normalize_citations(report, search_results)
+    else:
+        report, search_results = finalize_report_citations(report, search_results)
 
     # 4. Output guardrail
     ok, reason = check_output(report, min_len=10 if intent == "question" else MIN_REPORT_LEN)

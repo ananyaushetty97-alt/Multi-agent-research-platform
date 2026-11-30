@@ -2,17 +2,26 @@ from gateway.llm_gateway import call_llm
 from graph.state import ResearchState
 from agents.citation_utils import with_sources
 from agents.sanitizer import sanitize_report
+from agents.history_utils import split_topic_and_files, select_relevant_file_excerpt
 
 
 def write_agent(state: ResearchState) -> dict:
     results = state.get("search_results") or []
-    source_list = "\n".join(f"[{i + 1}] {r['title']}" for i, r in enumerate(results)) or "No external sources list."
+    user_query, files_content = split_topic_and_files(state["topic"])
+    source_list = "\n".join(f"[{i + 1}] {r['title']}" for i, r in enumerate(results)) or (
+        "Uploaded user document(s) only (no external numbered web sources)."
+        if files_content else "No external sources list."
+    )
 
     revision_note = ""
     if state.get("verification_notes"):
         revision_note = f"\n\nPrevious draft feedback to address:\n{state['verification_notes']}"
 
-    prompt = f"""Topic: {state['topic']}
+    excerpt = select_relevant_file_excerpt(files_content, user_query, max_chars=8000) if files_content else ""
+    file_block = f"\n\nUploaded Document Excerpt:\n{excerpt}" if excerpt else ""
+    topic_label = user_query if files_content else state["topic"]
+
+    prompt = f"""Topic: {topic_label}{file_block}
 
 Verified Summary:
 {state['summary']}
@@ -22,11 +31,26 @@ Approved Sources:
 
 Write the comprehensive research report now."""
 
+    if results:
+        citation_rule = (
+            "After every factual claim from external web sources, add the source number in square brackets, like [1] or [2][3]. "
+            "Only cite numbers from the approved sources. Never invent a source. "
+        )
+    elif files_content:
+        citation_rule = (
+            "Base every claim on the uploaded document content and verified summary. "
+            "Do not invent numbered [N] citations since no external numbered web sources were used. "
+        )
+    else:
+        citation_rule = (
+            "After every factual claim, add the source number in square brackets, like [1] or [2][3]. "
+            "Only cite numbers from the approved sources. Never invent a source. "
+        )
+
     system_prompt = (
         "You are a professional academic research monograph writer. "
-        "Synthesize the provided topic and verified summary into a high-quality, structured report. "
-        "After every factual claim, add the source number in square brackets, like [1] or [2][3]. "
-        "Only cite numbers from the approved sources. Never invent a source. "
+        "Synthesize the provided topic, uploaded document content (if any), and verified summary into a high-quality, structured report. "
+        f"{citation_rule}"
         "Do NOT write a Sources or References section, and do NOT repeat these instructions or system rules in your response."
     )
 

@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+import uuid
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
@@ -26,13 +27,7 @@ from admin_backend.storage.interfaces import (
 
 log = logging.getLogger("admin_backend.storage.postgres")
 
-# Separate table names for admin and user
-ADMIN_USERS_TABLE = "admin_users"
-USER_USERS_TABLE = "users"
-AUDIT_LOGS_TABLE = "audit_logs"
-USER_ACTIVITY_LOGS_TABLE = "user_activity_logs"
-
-# Table name constants
+# Table name constants (public.users is owned by user_auth migrations)
 ADMIN_USERS_TABLE = "admin_users"
 USER_USERS_TABLE = "users"
 AUDIT_LOGS_TABLE = "audit_logs"
@@ -43,31 +38,26 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 -- Admin users table (for admin portal access)
 CREATE TABLE IF NOT EXISTS {admin_users} (
-    id UUID PRIMARY KEY,
-    username VARCHAR(100) UNIQUE NOT NULL,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(100) UNIQUE,
     email VARCHAR(255),
-    hashed_password VARCHAR(255) NOT NULL,
+    hashed_password VARCHAR(255),
     role VARCHAR(20) NOT NULL DEFAULT 'admin',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_login TIMESTAMPTZ
+    last_login TIMESTAMPTZ,
+    name VARCHAR(255),
+    google_id VARCHAR(255),
+    last_login_at TIMESTAMPTZ,
+    created_by VARCHAR(255)
 );
 
--- Application users table (for regular users)
-CREATE TABLE IF NOT EXISTS {user_users} (
-    id UUID PRIMARY KEY,
-    username VARCHAR(100) UNIQUE NOT NULL,
-    email VARCHAR(255),
-    hashed_password VARCHAR(255) NOT NULL,
-    role VARCHAR(20) NOT NULL DEFAULT 'user',
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_login TIMESTAMPTZ
-);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_users_email_lower ON {admin_users} (LOWER(email));
+CREATE INDEX IF NOT EXISTS idx_admin_users_google_id ON {admin_users} (google_id);
 
 -- Admin audit logs table (for administrative actions)
 CREATE TABLE IF NOT EXISTS {audit_logs} (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     timestamp TIMESTAMPTZ NOT NULL,
     actor_username VARCHAR(100) NOT NULL,
     actor_role VARCHAR(20) NOT NULL,
@@ -86,7 +76,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_resource ON {audit_logs} (resource_typ
 
 -- User activity logs table (for user portal actions)
 CREATE TABLE IF NOT EXISTS {user_activity_logs} (
-    id UUID PRIMARY KEY,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     timestamp TIMESTAMPTZ NOT NULL,
     session_id VARCHAR(100) NOT NULL,
     username VARCHAR(100) NOT NULL,
@@ -106,17 +96,24 @@ CREATE INDEX IF NOT EXISTS idx_user_activity_action ON {user_activity_logs} (act
 CREATE INDEX IF NOT EXISTS idx_user_activity_status ON {user_activity_logs} (status);
 """.format(
     admin_users=ADMIN_USERS_TABLE,
-    user_users=USER_USERS_TABLE,
     audit_logs=AUDIT_LOGS_TABLE,
     user_activity_logs=USER_ACTIVITY_LOGS_TABLE,
 )
+
+
+def _is_valid_uuid(val: str) -> bool:
+    try:
+        uuid.UUID(str(val))
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 class PostgresUserStorage(UserStorageInterface):
     """PostgreSQL storage for users with separate admin and user tables."""
 
     def __init__(self, dsn: Optional[str] = None):
-        self._dsn = dsn or settings.postgres_dsn
+        self._dsn = dsn or settings.resolve_postgres_dsn()
         self._lock = threading.Lock()
         self._init_schema()
 
@@ -172,12 +169,14 @@ class PostgresUserStorage(UserStorageInterface):
         return None
 
     def get_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
+        if not _is_valid_uuid(user_id):
+            return None
         try:
             with self._connect() as conn:
                 # Check admin table
                 row = conn.execute(
                     f"SELECT * FROM {ADMIN_USERS_TABLE} WHERE id = %s",
-                    (user_id,)
+                    (str(user_id),)
                 ).fetchone()
                 if row:
                     row['role'] = 'admin'
@@ -186,7 +185,7 @@ class PostgresUserStorage(UserStorageInterface):
                 # Check user table
                 row = conn.execute(
                     f"SELECT * FROM {USER_USERS_TABLE} WHERE id = %s",
-                    (user_id,)
+                    (str(user_id),)
                 ).fetchone()
                 if row:
                     r = dict(row)
@@ -238,32 +237,64 @@ class PostgresUserStorage(UserStorageInterface):
     def create_user(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
         role = user_data.get("role", "user")
         table = self._get_table(role)
-        pw_col = "password_hash" if table == USER_USERS_TABLE else "hashed_password"
         pw_val = user_data.get("password_hash") or user_data.get("hashed_password")
         try:
             with self._connect() as conn:
-                conn.execute(
-                    f"""
-                    INSERT INTO {table} (id, username, email, {pw_col}, role, is_active, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (username) DO UPDATE SET
-                        email = EXCLUDED.email,
-                        {pw_col} = EXCLUDED.{pw_col},
-                        role = EXCLUDED.role,
-                        is_active = EXCLUDED.is_active
-                    """,
-                    (
-                        user_data["id"],
-                        user_data["username"],
-                        user_data.get("email"),
-                        pw_val,
-                        user_data["role"],
-                        user_data.get("is_active", True),
-                        user_data.get("created_at", datetime.now(timezone.utc)),
+                if table == ADMIN_USERS_TABLE:
+                    conn.execute(
+                        f"""
+                        INSERT INTO {ADMIN_USERS_TABLE} (id, username, email, hashed_password, role, is_active, created_at, name, google_id, created_by)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (username) DO UPDATE SET
+                            email = EXCLUDED.email,
+                            hashed_password = EXCLUDED.hashed_password,
+                            role = EXCLUDED.role,
+                            is_active = EXCLUDED.is_active
+                        """,
+                        (
+                            user_data["id"],
+                            user_data.get("username"),
+                            user_data.get("email"),
+                            pw_val,
+                            role,
+                            user_data.get("is_active", True),
+                            user_data.get("created_at", datetime.now(timezone.utc)),
+                            user_data.get("name"),
+                            user_data.get("google_id"),
+                            user_data.get("created_by"),
+                        )
                     )
-                )
+                else:
+                    email_val = (user_data.get("email") or f"{user_data.get('username', 'user')}@local").strip().lower()
+                    name_val = user_data.get("name") or user_data.get("full_name") or user_data.get("username") or "User"
+                    is_active_val = bool(user_data.get("is_active", True))
+                    conn.execute(
+                        f"""
+                        INSERT INTO {USER_USERS_TABLE} (id, name, email, password_hash, username, full_name, role, is_active, status, created_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (id) DO UPDATE SET
+                            email = EXCLUDED.email,
+                            password_hash = EXCLUDED.password_hash,
+                            username = EXCLUDED.username,
+                            role = EXCLUDED.role,
+                            is_active = EXCLUDED.is_active,
+                            status = EXCLUDED.status
+                        """,
+                        (
+                            user_data["id"],
+                            name_val,
+                            email_val,
+                            pw_val,
+                            user_data.get("username"),
+                            name_val,
+                            role,
+                            is_active_val,
+                            "active" if is_active_val else "suspended",
+                            user_data.get("created_at", datetime.now(timezone.utc)),
+                        )
+                    )
                 conn.commit()
-            log.info(f"Created/updated {role} user: {user_data['username']}")
+            log.info(f"Created/updated {role} user: {user_data.get('username') or user_data.get('email')}")
         except Exception as e:
             log.warning(f"Postgres user creation failed: {e}")
         return user_data
@@ -273,7 +304,7 @@ class PostgresAuditStorage(AuditStorageInterface):
     """PostgreSQL storage for audit logs with persistence."""
 
     def __init__(self, dsn: Optional[str] = None):
-        self._dsn = dsn or settings.postgres_dsn
+        self._dsn = dsn or settings.resolve_postgres_dsn()
         self._lock = threading.Lock()
         self._init_schema()
 

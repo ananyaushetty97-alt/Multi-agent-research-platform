@@ -13,8 +13,16 @@ ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS created_by VARCHAR(255);
 ALTER TABLE admin_users ALTER COLUMN hashed_password DROP NOT NULL;
 ALTER TABLE admin_users ALTER COLUMN username DROP NOT NULL;
 
--- 3. Sync existing last_login to last_login_at if present
-UPDATE admin_users SET last_login_at = last_login WHERE last_login_at IS NULL AND last_login IS NOT NULL;
+-- 3. Sync existing last_login to last_login_at if column is present
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'admin_users' AND column_name = 'last_login'
+    ) THEN
+        UPDATE admin_users SET last_login_at = last_login WHERE last_login_at IS NULL AND last_login IS NOT NULL;
+    END IF;
+END $$;
 
 -- 4. Disambiguate duplicate demo emails if needed so unique index can be created
 UPDATE admin_users SET email = 'admin-alias@platform.ai' 

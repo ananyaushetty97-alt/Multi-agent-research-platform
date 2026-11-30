@@ -52,61 +52,23 @@ def _signed_in_as(user_id):
     return user
 
 
-# ---------------------------------------------------------------- admin password login (main)
+# ---------------------------------------------------------------- admin password login decommissioned (Step 6)
 
-def test_default_admin_password_login_still_works(client):
-    resp = client.post("/api/admin/auth/login", json={"username": "admin", "password": "admin123"})
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["role"] == "admin"
-    assert body["access_token"]
+def test_admin_password_login_routes_are_decommissioned(client):
+    resp_api = client.post("/api/admin/auth/login", json={"username": "admin", "password": "wrong-or-demo"})
+    assert resp_api.status_code in (404, 405)
 
-    me = client.get("/api/admin/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
-    assert me.status_code == 200
-    assert me.json()["role"] == "admin"
+    resp_direct = client.post("/admin/auth/login", json={"username": "admin", "password": "wrong-or-demo"})
+    assert resp_direct.status_code in (404, 405)
 
-
-def test_password_login_rejects_non_admin_accounts(client):
-    resp = client.post("/api/admin/auth/login", json={"username": "user", "password": "user123"})
-    assert resp.status_code == 401
-
-
-def test_password_login_rejects_wrong_password(client):
-    resp = client.post("/api/admin/auth/login", json={"username": "admin", "password": "wrong"})
-    assert resp.status_code == 401
+    assert not hasattr(auth_routes, "seed_default_users_if_empty")
+    assert not hasattr(auth_routes, "AdminAccountStore")
 
 
 def test_google_admin_config_endpoint_exists(client):
     resp = client.get("/api/admin/auth/config")
     assert resp.status_code == 200
     assert "google_client_id" in resp.json()
-
-
-def test_account_store_checks_memory_then_postgres():
-    store = auth_routes.AdminAccountStore()
-
-    class FakePostgres:
-        def get_by_username(self, name):
-            if name == "google-admin":
-                return {"id": "g1", "username": "google-admin", "role": "admin"}
-            return None
-
-        def get_by_id(self, uid):
-            if uid == "g1":
-                return {"id": "g1", "username": "google-admin", "role": "admin"}
-            return None
-
-        def get_admin_by_email(self, email):
-            return {"id": "g1", "email": email, "role": "admin"}
-
-    store._postgres = FakePostgres()
-    store.create_user({"id": "m1", "username": "local", "email": "l@x.com", "hashed_password": "x",
-                       "role": "admin", "is_active": True, "created_at": datetime.now(timezone.utc)})
-    assert store.get_by_username("local")["id"] == "m1"
-    assert store.get_by_username("google-admin")["id"] == "g1"
-    assert store.get_by_id("g1")["id"] == "g1"
-    assert store.get_admin_by_email("a@b.com")["id"] == "g1"
-    assert store.get_by_username("nobody") is None
 
 
 # ---------------------------------------------------------------- file uploads (main) + accounts (login)

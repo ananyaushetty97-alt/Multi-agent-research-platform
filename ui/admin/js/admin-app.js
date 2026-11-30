@@ -149,7 +149,6 @@
 
   // Initialize on DOM ready
   document.addEventListener("DOMContentLoaded", async () => {
-    initAdminPasswordLogin();
     // Authenticate and load live data from backend before rendering
     await initAuthAndLiveData();
   });
@@ -1769,47 +1768,6 @@
       });
     }
 
-    // Render Human & User Reviews
-    const hrTableBody = document.getElementById("humanReviewsTableBody");
-    if (hrTableBody) {
-      hrTableBody.innerHTML = "";
-      const hrList = state.quality.human_reviews || [];
-      if (hrList.length === 0) {
-        hrTableBody.innerHTML = `
-          <tr>
-            <td colspan="8" class="px-space-md py-8 text-center text-on-surface-variant font-mono text-sm">
-              No human reviews recorded yet. Reviews submitted from user mode or expert reviews will appear here.
-            </td>
-          </tr>
-        `;
-      } else {
-        hrList.forEach((item) => {
-          const tr = document.createElement("tr");
-          tr.className = "border-b border-surface-container hover:bg-surface-container-high/60 transition-colors";
-          const scoreVal = item.overall !== null && item.overall !== undefined ? Number(item.overall).toFixed(1) : "—";
-          const timeDisplay = item.review_timestamp ? formatIST(item.review_timestamp) : "—";
-          tr.innerHTML = `
-            <td class="px-space-md py-3 text-on-surface font-medium max-w-sm truncate" title="${item.topic || ''}">${item.topic || "Research Monograph"}</td>
-            <td class="px-space-md py-3 font-mono font-bold text-primary">${scoreVal}</td>
-            <td class="px-space-md py-3 font-mono text-on-surface-variant">${item.relevance ?? "—"}</td>
-            <td class="px-space-md py-3 font-mono text-on-surface-variant">${item.accuracy ?? "—"}</td>
-            <td class="px-space-md py-3 font-mono text-on-surface-variant">${item.clarity ?? "—"}</td>
-            <td class="px-space-md py-3 font-mono text-label-sm text-primary">${item.reviewer_username || "user"}</td>
-            <td class="px-space-md py-3 font-mono text-[11px] text-on-surface-variant whitespace-nowrap">${timeDisplay}</td>
-            <td class="px-space-md py-3 text-on-surface-variant text-body-sm max-w-xs truncate" title="${item.feedback_notes || ''}">
-              ${item.feedback_notes || "—"}
-            </td>
-          `;
-          hrTableBody.appendChild(tr);
-        });
-      }
-    }
-
-    const openReviewBtn = document.getElementById("open-human-modal-btn");
-    if (openReviewBtn) {
-      openReviewBtn.onclick = openHumanReviewModal;
-    }
-
     // Render Human Reviews Table
     const humanTableBody = document.getElementById("qualityHumanReviewsTableBody");
     if (humanTableBody) {
@@ -1837,17 +1795,20 @@
             : '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-primary/10 text-primary font-label-sm font-semibold"><span class="material-symbols-outlined text-[13px]">check</span>No</span>';
 
           const overall = review.overall !== null && review.overall !== undefined ? `${Number(review.overall).toFixed(1)}` : "—";
+          const safeTopic = escapeHtml(review.topic || "Research Monograph");
+          const safeReviewer = escapeHtml(review.reviewer_username || "admin");
+          const safeNotes = escapeHtml(review.feedback_notes || "—");
 
           tr.innerHTML = `
-            <td class="px-space-md py-3 text-on-surface font-medium max-w-sm truncate" title="${review.topic}">${review.topic}</td>
-            <td class="px-space-md py-3 font-mono text-label-sm text-on-surface-variant">${review.reviewer_username}</td>
+            <td class="px-space-md py-3 text-on-surface font-medium max-w-sm truncate" title="${safeTopic}">${safeTopic}</td>
+            <td class="px-space-md py-3 font-mono text-label-sm text-on-surface-variant">${safeReviewer}</td>
             <td class="px-space-md py-3 font-mono font-bold text-primary">${overall}</td>
             <td class="px-space-md py-3 font-mono text-on-surface-variant">${review.relevance ?? "—"}</td>
             <td class="px-space-md py-3 font-mono text-on-surface-variant">${review.accuracy ?? "—"}</td>
             <td class="px-space-md py-3 font-mono text-on-surface-variant">${review.clarity ?? "—"}</td>
             <td class="px-space-md py-3">${reviewedBadge}</td>
             <td class="px-space-md py-3 text-center">${rerunBadge}</td>
-            <td class="px-space-md py-3 text-on-surface-variant text-body-sm max-w-xs truncate" title="${review.feedback_notes || ''}">${review.feedback_notes || "—"}</td>
+            <td class="px-space-md py-3 text-on-surface-variant text-body-sm max-w-xs truncate" title="${escapeHtml(review.feedback_notes || "")}">${safeNotes}</td>
             <td class="px-space-md py-3 text-outline whitespace-nowrap font-mono text-[12px]">${formatIST(review.review_timestamp)}</td>
           `;
 
@@ -1859,6 +1820,8 @@
 
   function openHumanReviewModal() {
     closeAllModals();
+    const form = document.getElementById("humanReviewForm");
+    if (form) form.reset();
     const modal = document.getElementById("humanReviewModal");
     if (modal) modal.classList.add("active");
   }
@@ -1882,6 +1845,15 @@
     const rel = parseInt(relInput.value, 10);
     const acc = parseInt(accInput.value, 10);
     const cla = parseInt(claInput.value, 10);
+    if (
+      !Number.isInteger(rel) || rel < 1 || rel > 10 ||
+      !Number.isInteger(acc) || acc < 1 || acc > 10 ||
+      !Number.isInteger(cla) || cla < 1 || cla > 10
+    ) {
+      showToast("Relevance, Accuracy, and Clarity must be integers between 1 and 10.", "warning");
+      return;
+    }
+
     const overall = parseFloat(((rel + acc + cla) / 3).toFixed(1));
     const feedbackNotes = notesInput ? notesInput.value.trim() : "";
     const flaggedForRerun = rerunInput ? rerunInput.checked : false;
@@ -1911,7 +1883,13 @@
           showToast(`Human review submitted and marked as reviewed (${overall}/10 recorded)`, "success");
           fetchAudit();
         } else {
-          throw new Error("Server rejected review submission");
+          let detail = "Server rejected review submission";
+          try {
+            const errBody = await res.json();
+            if (errBody && errBody.detail) detail = String(errBody.detail);
+          } catch (_) {}
+          showToast(detail, "error");
+          return;
         }
       } else {
         throw new Error("Offline mode");
@@ -1946,6 +1924,8 @@
       showToast(`Human review submitted and marked as reviewed (${overall}/10 recorded)`, "success");
     }
 
+    const form = document.getElementById("humanReviewForm");
+    if (form) form.reset();
     closeAllModals();
     renderQualityView();
   }
@@ -3194,96 +3174,6 @@
       renderGSI();
     } catch (e) {
       console.warn("Failed to initialize Google Admin Auth:", e);
-    }
-  }
-
-  // Username + password sign-in on the admin gate (POST /auth/login), alongside Google sign-in
-  function initAdminPasswordLogin() {
-    const form = document.getElementById("adminPasswordLoginForm");
-    if (!form) return;
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      await handleAdminPasswordLogin();
-    });
-  }
-
-  function showAdminGateError(message) {
-    const gateBanner = document.getElementById("admin-gate-error-banner");
-    const gateText = document.getElementById("admin-gate-error-text");
-    if (gateBanner && gateText) {
-      gateText.textContent = message;
-      gateBanner.style.display = "flex";
-    }
-  }
-
-  async function handleAdminPasswordLogin() {
-    const usernameInput = document.getElementById("adminPasswordLoginUsername");
-    const passwordInput = document.getElementById("adminPasswordLoginPassword");
-    const button = document.getElementById("adminPasswordLoginButton");
-    const gateBanner = document.getElementById("admin-gate-error-banner");
-    if (gateBanner) gateBanner.style.display = "none";
-
-    let username = "";
-    if (usernameInput) username = usernameInput.value.trim();
-    let password = "";
-    if (passwordInput) password = passwordInput.value;
-    if (!username || !password) {
-      showAdminGateError("Enter your admin username and password.");
-      return;
-    }
-
-    if (button) button.disabled = true;
-    try {
-      const res = await fetch(`${API_ROOT}/auth/login`, {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-          "X-Requested-With": "XMLHttpRequest",
-        },
-        body: JSON.stringify({ username, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        let detail = "Incorrect username or password";
-        if (typeof data.detail === "string") detail = data.detail;
-        showAdminGateError(detail);
-        showToast(detail, "error");
-        return;
-      }
-      if (data.role !== "admin") {
-        showAdminGateError("Not authorised. This account is not an administrator.");
-        showToast("Not an administrator account", "error");
-        return;
-      }
-
-      authToken = data.access_token;
-      sessionStorage.setItem("admin_access_token", authToken);
-      if (passwordInput) passwordInput.value = "";
-
-      const gate = document.getElementById("admin-auth-gate");
-      if (gate) gate.style.display = "none";
-      const root = document.getElementById("app-root");
-      if (root) root.style.display = "";
-
-      updateAdminProfileDisplay({ username: data.username, name: data.username, role: data.role });
-      closeAllModals();
-      showToast(`Welcome, ${data.username}!`, "success");
-      isBackendConnected = true;
-      updateBackendStatusBadge(true);
-
-      initRouting();
-      initGlobalControls();
-      renderAllViews();
-      handleKeyboardShortcuts();
-      await fetchAllLiveTelemetry();
-      initPollingTimer();
-    } catch (e) {
-      showAdminGateError("Connection failed while signing in.");
-      showToast("Sign-in failed: network error", "error");
-    } finally {
-      if (button) button.disabled = false;
     }
   }
 

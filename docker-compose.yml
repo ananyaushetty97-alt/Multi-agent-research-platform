@@ -40,6 +40,11 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./admin_backend/migrations/001_admin_tables.sql:/docker-entrypoint-initdb.d/01-admin-tables.sql:ro
+      - ./admin_backend/migrations/002_admin_google_auth.sql:/docker-entrypoint-initdb.d/02-admin-google-auth.sql:ro
+      - ./user_auth/migrations/002_user_auth_tables.sql:/docker-entrypoint-initdb.d/03-user-auth-tables.sql:ro
+      - ./user_auth/migrations/003_chat_and_reviews.sql:/docker-entrypoint-initdb.d/04-chat-and-reviews.sql:ro
+      - ./user_auth/migrations/004_user_auth_tracking_schema.sql:/docker-entrypoint-initdb.d/05-user-auth-tracking.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s

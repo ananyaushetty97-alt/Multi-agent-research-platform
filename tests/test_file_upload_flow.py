@@ -14,6 +14,7 @@ from agents.modify_agent import modify_agent
 from agents.router_agent import router_agent
 from agents.search_agent import search_agent
 from agents.summarize_agent import summarize_agent
+from agents.write_agent import write_agent
 from user_auth.dependencies import get_optional_user
 
 
@@ -105,6 +106,30 @@ def test_modify_agent_uses_expanded_max_tokens_and_uploaded_file_context():
     assert captured["max_tokens"] >= 1800
     assert "160 degrees" in captured["prompt"]
     assert "Expanded report content." in res["report"]
+
+
+def test_write_agent_uses_expanded_max_tokens():
+    captured = {}
+
+    def fake_call_llm(prompt, system_prompt="", max_tokens=None):
+        captured["max_tokens"] = max_tokens
+        return "Full research report with complete conclusion [1]."
+
+    with patch("agents.write_agent.call_llm", side_effect=fake_call_llm):
+        res = write_agent({
+            "topic": "Solid-state batteries",
+            "summary": "Solid electrolytes improve safety [1].",
+            "search_results": [{"title": "Battery Study", "url": "https://example.org/bat", "content": "..."}],
+        })
+
+    assert captured["max_tokens"] >= 1800
+    assert "Full research report" in res["report"]
+
+
+def test_user_api_js_non_auth_errors_do_not_say_authentication_failed():
+    api_js = Path("ui/user/js/api.js").read_text(encoding="utf-8")
+    assert 'const isAuthEndpoint = endpoint.startsWith("/api/auth/")' in api_js
+    assert 'Request failed (HTTP ${resp.status}). Please try again.' in api_js
 
 
 def test_search_agent_skips_tavily_for_generic_file_only_prompt():

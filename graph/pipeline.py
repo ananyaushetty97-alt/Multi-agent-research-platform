@@ -7,9 +7,22 @@ from agents.write_agent import write_agent
 from agents.verify_agent import verify_agent
 from agents.modify_agent import modify_agent
 from agents.answer_agent import answer_agent
+from agents.citation_utils import finalize_report_citations
 from guardrails.checks import guarded_search
 
 MAX_REVISIONS = 2
+
+
+def finalize_citations(state: ResearchState) -> dict:
+    """Normalize inline citations to continuous [1]..[k] order and align Sources."""
+    report, results = finalize_report_citations(
+        state.get("report") or "",
+        state.get("search_results"),
+    )
+    return {
+        "report": report,
+        "search_results": results,
+    }
 
 
 def route_by_intent(state: ResearchState) -> str:
@@ -37,6 +50,7 @@ def build_pipeline():
     graph.add_node("verify", verify_agent)
     graph.add_node("modify", modify_agent)
     graph.add_node("answer", answer_agent)
+    graph.add_node("finalize", finalize_citations)
 
     graph.add_edge(START, "router")
     graph.add_conditional_edges(
@@ -48,10 +62,11 @@ def build_pipeline():
     graph.add_edge("write", "verify")
     graph.add_edge("modify", "verify")
     graph.add_edge("answer", END)
+    graph.add_edge("finalize", END)
 
     graph.add_conditional_edges(
         "verify", should_revise,
-        {"revise_write": "write", "revise_modify": "modify", "end": END},
+        {"revise_write": "write", "revise_modify": "modify", "end": "finalize"},
     )
     return graph.compile()
 

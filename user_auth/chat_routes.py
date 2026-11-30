@@ -192,17 +192,24 @@ def create_or_update_review(
     username = (user.username or user.email) if user else "guest"
     user_email = user.email if user else "guest@platform.ai"
 
-    storage = get_chat_review_storage()
-    review = storage.upsert_review(
-        user_id=user_id,
-        report_id=req.report_id.strip(),
-        relevance=req.relevance,
-        accuracy=req.accuracy,
-        clarity=req.clarity,
-        comment=req.comment.strip() if req.comment else None,
-        topic=req.topic.strip() if req.topic else None,
-        session_id=req.session_id,
-    )
+    try:
+        storage = get_chat_review_storage()
+        review = storage.upsert_review(
+            user_id=user_id,
+            report_id=req.report_id.strip(),
+            relevance=req.relevance,
+            accuracy=req.accuracy,
+            clarity=req.clarity,
+            comment=req.comment.strip() if req.comment else None,
+            topic=req.topic.strip() if req.topic else None,
+            session_id=req.session_id,
+        )
+    except Exception as e:
+        log.exception("Failed to save review in storage: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not save review: review database storage is unavailable or not migrated.",
+        )
 
     # Log user activity so admin can monitor review submissions in User Activity Logs
     try:

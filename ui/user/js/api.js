@@ -260,7 +260,10 @@ const RP = (() => {
 
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      let msg = "Authentication failed. Please try again.";
+      const isAuthEndpoint = endpoint.startsWith("/api/auth/");
+      let msg = isAuthEndpoint
+        ? "Authentication failed. Please try again."
+        : `Request failed (HTTP ${resp.status}). Please try again.`;
       if (resp.status === 400) {
         msg = (typeof data.detail === "string") ? data.detail : "Invalid request parameters.";
       } else if (resp.status === 401) {
@@ -280,7 +283,11 @@ const RP = (() => {
       } else if (resp.status === 429) {
         msg = (typeof data.detail === "string") ? data.detail : "Too many requests. Please wait a minute and try again.";
       } else if (resp.status === 503) {
-        msg = "Authentication service is temporarily unavailable. Please try again later.";
+        msg = (typeof data.detail === "string") ? data.detail : (
+          isAuthEndpoint
+            ? "Authentication service is temporarily unavailable. Please try again later."
+            : "Service temporarily unavailable. Please try again later."
+        );
       } else if (typeof data.detail === "string") {
         msg = data.detail;
       }

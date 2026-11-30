@@ -1176,6 +1176,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const m = md.match(/^\s*#\s+(.+)\n/);
     if (m) { title = m[1].replace(/\*+/g, '').trim(); md = md.slice(m[0].length); }
     const box = document.createElement('div');
+    box.className = 'report-markdown-body';
     box.innerHTML = DOMPurify.sanitize(marked.parse(md));
     box.querySelectorAll('h1,h2,h3,h4').forEach(h => h.classList.add('section-heading'));
     box.querySelectorAll('p,li').forEach(p => p.classList.add('article-prose'));

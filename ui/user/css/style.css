@@ -1776,6 +1776,152 @@ input, textarea, kbd {
   color: var(--on-surface);
 }
 
+/* Rendered Markdown Report Typography & Layout */
+.report-markdown-body {
+  font-family: var(--font-editorial);
+  font-size: 1.03125rem;
+  line-height: 1.72;
+  color: var(--on-surface);
+}
+
+.report-markdown-body > *:first-child {
+  margin-top: 0;
+}
+
+.report-markdown-body > *:last-child {
+  margin-bottom: 0;
+}
+
+.report-markdown-body h1,
+.report-markdown-body h2 {
+  font-family: var(--font-ui);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--on-surface);
+  margin: 1.5rem 0 0.625rem;
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.report-markdown-body h3 {
+  font-family: var(--font-ui);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--primary);
+  margin: 1.125rem 0 0.5rem;
+}
+
+.report-markdown-body h4 {
+  font-family: var(--font-ui);
+  font-size: 0.96875rem;
+  font-weight: 600;
+  color: var(--on-surface);
+  margin: 0.875rem 0 0.375rem;
+}
+
+.report-markdown-body p {
+  margin: 0 0 0.875rem;
+}
+
+.report-markdown-body ul,
+.report-markdown-body ol {
+  margin: 0.375rem 0 1rem;
+  padding-left: 1.5rem;
+}
+
+.report-markdown-body ul {
+  list-style-type: disc;
+}
+
+.report-markdown-body ol {
+  list-style-type: decimal;
+}
+
+.report-markdown-body li {
+  margin-bottom: 0.4rem;
+  line-height: 1.65;
+}
+
+.report-markdown-body li > ul,
+.report-markdown-body li > ol {
+  margin: 0.25rem 0 0.25rem;
+}
+
+.report-markdown-body strong {
+  font-weight: 650;
+  color: var(--on-surface);
+}
+
+.report-markdown-body blockquote {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--primary-container);
+  background-color: var(--surface-container-low);
+  border-radius: var(--radius-sm);
+  color: var(--on-surface-variant);
+}
+
+.report-markdown-body blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.report-markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0 1.25rem;
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  display: block;
+}
+
+.report-markdown-body th,
+.report-markdown-body td {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.report-markdown-body th {
+  background-color: var(--surface-container-low);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+
+.report-markdown-body code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background-color: var(--surface-container-low);
+  padding: 0.125rem 0.35rem;
+  border-radius: var(--radius-xs);
+}
+
+.report-markdown-body pre {
+  margin: 0.875rem 0 1rem;
+  padding: 0.875rem 1rem;
+  background-color: var(--inverse-surface);
+  color: var(--inverse-on-surface);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+.report-markdown-body pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.report-markdown-body hr {
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.25rem 0;
+}
+
 /* Citation Chips & Floating Tooltips */
 .citation-chip-wrapper {
   position: relative;

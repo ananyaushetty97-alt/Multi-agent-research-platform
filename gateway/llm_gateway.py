@@ -119,7 +119,7 @@ def _call_groq(prompt: str, system_prompt: str, max_tokens: Optional[int] = None
     elif "judge" in lower_s or "grade" in lower_s:
         actual_max = 250
     elif "editor" in lower_s or "modify" in lower_s or "writer" in lower_s:
-        actual_max = 900
+        actual_max = 1800
     else:
         actual_max = 600
 

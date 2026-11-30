@@ -10,7 +10,7 @@ from agents.history_utils import split_topic_and_files
 load_dotenv()
 tavily = TavilyClient(api_key=os.environ.get("TAVILY_API_KEY"))
 
-DEFAULT_MAX_RESULTS = int(os.environ.get("MAX_SEARCH_RESULTS", "7"))
+DEFAULT_MAX_RESULTS = int(os.environ.get("MAX_SEARCH_RESULTS", "5"))
 
 # Domains to strictly exclude from research reports (social media, user-generated posts, unverified forums)
 EXCLUDED_DOMAINS = [

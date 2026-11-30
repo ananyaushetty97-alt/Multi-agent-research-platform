@@ -8,7 +8,7 @@ def verify_agent(state: ResearchState) -> dict:
     results = state.get("search_results") or []
     files_content = uploaded_files_context(state)
     parts = [
-        f"[{i + 1}] {r['title']}\n{r['content'][:1500]}" for i, r in enumerate(results)
+        f"[{i + 1}] {r['title']}\n{r['content'][:1000]}" for i, r in enumerate(results)
     ]
     if files_content:
         excerpt = select_relevant_file_excerpt(files_content, state.get("report") or state.get("topic") or "", max_chars=8000)

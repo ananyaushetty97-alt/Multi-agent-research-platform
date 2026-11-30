@@ -113,21 +113,28 @@ def _call_groq(prompt: str, system_prompt: str, max_tokens: Optional[int] = None
     elif "one word" in lower_p or "exactly the word" in lower_p or "classifier" in lower_s:
         actual_max = 120
     elif "fact-checker" in lower_s or "verified" in lower_p:
-        actual_max = 200
+        actual_max = 120   # was 200 — verify only outputs "VERIFIED" or short list
     elif "summariz" in lower_s or "summarizer" in lower_s:
-        actual_max = 350
+        actual_max = 250   # was 350
     elif "judge" in lower_s or "grade" in lower_s:
-        actual_max = 250
+        actual_max = 200   # was 250
     elif "editor" in lower_s or "modify" in lower_s or "writer" in lower_s:
-        actual_max = 900
+        actual_max = 700   # was 900
     else:
-        actual_max = 600
+        actual_max = 500   # was 600
 
     primary_model = get_groq_model()
-    candidate_models = [primary_model]
-    for alt in ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]:
-        if alt not in candidate_models:
-            candidate_models.append(alt)
+
+    # Route by task type (already detected in lower_s/lower_p above)
+    if "summariz" in lower_s or "fact-checker" in lower_s or "verified" in lower_p:
+        # Summarize & Verify: 20B is plenty, much faster than 27B
+        candidate_models = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+    elif "editor" in lower_s or "writer" in lower_s or "modify" in lower_s:
+        # Write/Modify: keep quality with 27B, fallback to 120B
+        candidate_models = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    else:
+        # Router, Answer, etc.: fast 20B first
+        candidate_models = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
 
     last_error = None
     for model_name in candidate_models:
@@ -138,7 +145,7 @@ def _call_groq(prompt: str, system_prompt: str, max_tokens: Optional[int] = None
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt}
                 ],
-                temperature=0.3,
+                temperature=0.1,  # was 0.3
                 max_tokens=actual_max,
             )
             choice_msg = response.choices[0].message

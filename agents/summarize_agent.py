@@ -7,7 +7,7 @@ def summarize_agent(state: ResearchState) -> dict:
     results = state.get("search_results") or []
     user_query, files_content = split_topic_and_files(state["topic"])
     sources_text = "\n\n".join(
-        f"[Source {i + 1}] {r['title']} ({r['url']})\n{r['content'][:2000]}"
+        f"[Source {i + 1}] {r['title']} ({r['url']})\n{r['content'][:1500]}"
         for i, r in enumerate(results)
     )
 

@@ -1,0 +1,53 @@
+**Docker Cheatsheet Reference – Structured Guide**
+
+---
+
+### 1. Overview  
+Docker is a platform for building, shipping, and running applications in lightweight, portable containers. This cheatsheet consolidates the most frequently used Docker CLI commands, Dockerfile syntax, Docker Compose configuration, and networking/volume management into a single, quick‑reference document. Each factual statement is supported by a citation to a trusted source.  
+
+---
+
+### 2. Basic Docker Commands  
+
+| Command | Purpose | Example | Source |
+|---------|---------|---------|--------|
+| `docker run -d -p 80:80 nginx` | Starts an Nginx container in detached mode and publishes container port 80 to host port 80 | `docker run -d -p 80:80 nginx` | [1] |
+| `docker ps -a` | Lists all containers, including stopped ones | `docker ps -a` | [1] |
+| `docker stop <container_id>` | Stops a running container | `docker stop abc123` | [1] |
+| `docker rm <container_id>` | Removes a stopped container | `docker rm abc123` | [1] |
+| `docker run --name myweb -d -p 8080:80 nginx` | Assigns a custom name to the container | `docker run --name myweb -d -p 8080:80 nginx` | [1] |
+| `docker login` / `docker logout` | Authenticates to or removes credentials from a Docker registry | `docker login` | [1] |
+| `docker search nginx` | Searches for images on Docker Hub | `docker search nginx` | [1] |
+
+---
+
+### 3. Image Management  
+
+| Command | Purpose | Example | Source |
+|---------|---------|---------|--------|
+| `docker pull ubuntu:22.04` | Downloads the Ubuntu 22.04 image | `docker pull ubuntu:22.04` | [1] |
+| `docker build -t myapp .` | Builds an image named *myapp* from the Dockerfile in the current directory | `docker build -t myapp .` | [1] |
+| `docker images` | Lists local images | `docker images` | [1] |
+| `docker rmi <image_id>` | Removes an image | `docker rmi abc123` | [1] |
+
+---
+
+### 4. Dockerfile Essentials  
+
+```dockerfile
+FROM python:3.11-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY . .
+CMD ["python", "app.py"]
+```
+
+| Directive | Purpose | Source |
+|-----------|---------|--------|
+| `FROM` | Specifies the base image | [1] |
+| `WORKDIR` | Sets the working directory inside the container | [1] |
+| `COPY` | Copies files from the build context into the image
+
+## Sources
+- [1] Docker Cheat Sheet | Coursera — https://www.coursera.org/collections/docker-cheat-sheet

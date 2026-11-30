@@ -56,3 +56,20 @@ def test_metrics_aggregation_and_percentiles():
     assert summary.requests_by_day.get("2026-10-27") == 10
     assert summary.provider_breakdown["groq"] == 9
     assert summary.provider_breakdown["ollama"] == 1
+
+
+def test_metrics_service_default_storage_instantiation():
+    """Regression test: MetricsService() with default storage=None must not raise NameError."""
+    svc = MetricsService()
+    assert isinstance(svc.storage, InMemoryMetricStorage)
+
+    svc.record_request(
+        request_id="req-default-1",
+        endpoint="/generate",
+        method="POST",
+        status_code=200,
+        duration_ms=125.0,
+    )
+    summary = svc.get_summary(time_range="all")
+    assert summary.total_requests == 1
+    assert summary.successful_requests == 1

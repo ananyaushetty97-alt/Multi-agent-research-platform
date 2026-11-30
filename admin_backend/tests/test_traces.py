@@ -73,3 +73,17 @@ def test_trace_step_failure():
     assert len(collector.steps) == 1
     assert collector.steps[0].status == AgentStepStatus.FAILED
     assert "Claim mismatch" in (collector.steps[0].error_message or "")
+
+
+def test_trace_service_default_storage_instantiation():
+    """Regression test: TraceService() with default storage=None must not raise NameError."""
+    svc = TraceService()
+    assert isinstance(svc.storage, InMemoryTraceStorage)
+
+    collector = svc.start_trace("req-default-trace", "sess-default", "Default storage trace")
+    trace = collector.complete(outcome=RequestOutcome.SUCCESS, sources_count=2, overall_score=8.5)
+    assert trace.request_id == "req-default-trace"
+
+    stored = svc.get_trace("req-default-trace")
+    assert stored is not None
+    assert stored.topic_preview == "Default storage trace"

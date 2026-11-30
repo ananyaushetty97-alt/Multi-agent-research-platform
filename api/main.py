@@ -226,6 +226,9 @@ async def extract_text_from_file(file: UploadFile) -> str:
         return f"[Error processing {filename}: {str(e)}]"
 
 
+MAX_UPLOADED_FILE_CHARS = 250000
+
+
 async def process_uploaded_files(files: list[UploadFile]) -> tuple[str, list[str]]:
     """Process multiple uploaded files and return combined text and file names."""
     if not files:
@@ -240,7 +243,10 @@ async def process_uploaded_files(files: list[UploadFile]) -> tuple[str, list[str
             texts.append(f"--- FILE: {file.filename} ---\n{text}")
         names.append(file.filename)
 
-    return "\n\n".join(texts), names
+    combined = "\n\n".join(texts)
+    if len(combined) > MAX_UPLOADED_FILE_CHARS:
+        combined = combined[:MAX_UPLOADED_FILE_CHARS] + "\n\n[... content truncated due to length ...]"
+    return combined, names
 
 
 def _remember(session_id, user_text, text, search_results, role="report"):
@@ -569,8 +575,12 @@ def generate(
             log.warning(f"Failed to log user activity: {e}")
         raise HTTPException(status_code=422, detail=reason)
 
-    # 5. Grading against the ORIGINAL topic; skipped for plain Q&A
-    original_topic = next((h["content"] for h in history if h.get("role") == "user"), req.topic)
+    # 5. Grading against the ORIGINAL topic (strip uploaded file dump so grading stays concise); skipped for plain Q&A
+    raw_original_topic = next((h["content"] for h in history if h.get("role") == "user"), req.topic)
+    if "--- UPLOADED FILES CONTENT ---" in raw_original_topic:
+        original_topic = raw_original_topic.split("--- UPLOADED FILES CONTENT ---", 1)[0].strip()[:500]
+    else:
+        original_topic = raw_original_topic[:500]
     score = None
     if req.grade and intent != "question":
         score = grade_report(original_topic, report)
@@ -924,6 +934,13 @@ async def generate_with_files(
     # Process uploaded files
     file_content, file_names = await process_uploaded_files(files)
 
+    if file_names and not file_content.strip():
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not extract readable text from uploaded file(s): {', '.join(file_names)}. "
+                   "If this is a scanned/image-only PDF, please upload a text-searchable PDF, DOCX, or TXT file.",
+        )
+
     # Combine topic with file content if files were uploaded
     combined_topic = topic
     if file_content:
@@ -974,9 +991,9 @@ async def generate_with_files(
         )
         raise HTTPException(status_code=400, detail=reason)
 
-    # 2. Semantic cache: first message of a conversation only
-    # Cache is based on the user's query topic, not file content
-    if not is_followup:
+    # 2. Semantic cache: first message of a conversation only, and only when no files are attached
+    # (uploaded files must be analyzed rather than returning a cached report for a generic prompt)
+    if not is_followup and not file_names:
         try:
             cached = parts.check_cache(topic, user_id=user_id_val)
         except TypeError:
@@ -1079,8 +1096,12 @@ async def generate_with_files(
         )
         raise HTTPException(status_code=422, detail=reason)
 
-    # 5. Grading
-    original_topic = next((h["content"] for h in history if h.get("role") == "user"), combined_topic)
+    # 5. Grading (strip uploaded file dump so grading stays concise)
+    raw_original_topic = next((h["content"] for h in history if h.get("role") == "user"), topic)
+    if "--- UPLOADED FILES CONTENT ---" in raw_original_topic:
+        original_topic = raw_original_topic.split("--- UPLOADED FILES CONTENT ---", 1)[0].strip()[:500]
+    else:
+        original_topic = raw_original_topic[:500]
     score = None
     if grade and intent != "question":
         score = grade_report(original_topic, report)

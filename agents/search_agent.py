@@ -1,9 +1,11 @@
 import os
+import re
 from urllib.parse import urlparse
 from tavily import TavilyClient
 from dotenv import load_dotenv
 from graph.state import ResearchState
 from guardrails.checks import sanitize_search_results
+from agents.history_utils import split_topic_and_files
 
 load_dotenv()
 tavily = TavilyClient(api_key=os.environ.get("TAVILY_API_KEY"))
@@ -62,14 +64,28 @@ def _calculate_authority_score(url: str, base_score: float = 0.5) -> float:
     return base_score
 
 
+_EXTERNAL_WEB_RE = re.compile(
+    r"\b(search\s+(the\s+)?web|search\s+online|compare\s+with\s+(online|external)|external\s+sources)\b",
+    re.IGNORECASE,
+)
+
+
 def search_agent(state: ResearchState) -> dict:
     max_needed = DEFAULT_MAX_RESULTS
     # Fetch slightly more candidates so we can filter and pick the highest-authority ones
     query_candidates = min(max_needed + 4, 15)
 
+    user_query, files_content = split_topic_and_files(state["topic"])
+    # When files are uploaded, answer from the uploaded file(s) itself unless the user
+    # explicitly asks to search external/web sources.
+    if files_content and not _EXTERNAL_WEB_RE.search(user_query):
+        return {"search_results": []}
+
+    search_query = user_query[:380]
+
     try:
         results = tavily.search(
-            query=state["topic"],
+            query=search_query,
             max_results=query_candidates,
             search_depth="advanced",
             exclude_domains=EXCLUDED_DOMAINS

@@ -604,9 +604,9 @@ def test_14_suspended_user_cannot_login(client, setup_test_environment):
 # TEST 15: Demo Admin Password Login Decommissioned (Returns 404/405)
 # ===========================================================================
 def test_15_admin_login_regression(client):
-    # Admin password login exists alongside Google sign-in; a wrong password is rejected
+    # Demo admin password login is decommissioned (Google OAuth only)
     resp = client.post("/api/admin/auth/login", json={"username": "admin", "password": "password"})
-    assert resp.status_code in (401, 404, 405)
+    assert resp.status_code in (404, 405)
 
 
 # ===========================================================================

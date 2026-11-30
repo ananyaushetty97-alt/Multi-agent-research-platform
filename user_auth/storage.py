@@ -168,12 +168,22 @@ class UserAuthStorageInterface(ABC):
 class PostgresUserAuthStorage(UserAuthStorageInterface):
     """
     Production PostgreSQL storage implementation querying users, activity_logs,
-    otp_verifications, password_resets, and user_sessions.
+    otp_verifications, password_resets, and user_sessions_v2.
     """
     def __init__(self, dsn: Optional[str] = None):
         self._dsn = dsn or settings.postgres_dsn
         self._lock = threading.Lock()
         self._schema_initialized = False
+
+    @staticmethod
+    def _is_valid_uuid(val: Optional[str]) -> bool:
+        if not val:
+            return False
+        try:
+            uuid.UUID(str(val))
+            return True
+        except (ValueError, AttributeError, TypeError):
+            return False
 
     def _connect(self):
         try:
@@ -217,18 +227,6 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
                         ALTER TABLE public.users ADD COLUMN IF NOT EXISTS role VARCHAR(50) DEFAULT 'user';
                         ALTER TABLE public.users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
                         ALTER TABLE public.users ADD COLUMN IF NOT EXISTS full_name VARCHAR(255);
-
-                        DO $$
-                        BEGIN
-                            IF EXISTS (SELECT FROM information_schema.tables WHERE table_schema='public' AND table_name='app_users') THEN
-                                ALTER TABLE public.app_users ALTER COLUMN hashed_password DROP NOT NULL;
-                                ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS full_name VARCHAR(100);
-                                ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255);
-                                ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
-                                CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_lower_email ON public.app_users (LOWER(email));
-                                CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_google_sub ON public.app_users (google_sub);
-                            END IF;
-                        END $$;
 
                         CREATE TABLE IF NOT EXISTS public.activity_logs (
                             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -294,25 +292,11 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
     def neutralize_demo_user(self) -> None:
         try:
             with self._connect() as conn:
-                cur = conn.cursor()
-                cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users', 'app_users');")
-                existing = {r['table_name'] for r in cur.fetchall()}
-                if 'users' in existing:
-                    cur.execute("""
-                        UPDATE public.users 
-                        SET status = 'suspended', password_hash = NULL 
-                        WHERE LOWER(email) = 'user@platform.ai';
-                    """)
-                if 'app_users' in existing:
-                    try:
-                        cur.execute("ALTER TABLE public.app_users ALTER COLUMN hashed_password DROP NOT NULL;")
-                    except Exception:
-                        pass
-                    cur.execute("""
-                        UPDATE public.app_users 
-                        SET is_active = FALSE, hashed_password = NULL 
-                        WHERE username IN ('user', 'user@platform.ai') OR email = 'user@platform.ai';
-                    """)
+                conn.execute("""
+                    UPDATE public.users
+                    SET status = 'suspended', is_active = FALSE, password_hash = NULL
+                    WHERE LOWER(email) = 'user@platform.ai' OR LOWER(username) IN ('user', 'user@platform.ai');
+                """)
                 conn.commit()
         except Exception as e:
             log.warning(f"Failed to neutralize demo user in Postgres: {e}")
@@ -323,60 +307,19 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
             return None
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM public.users WHERE LOWER(email) = %s;", (clean,)).fetchone()
-            if not row:
-                # Fallback to app_users if present
-                try:
-                    row = conn.execute("SELECT * FROM public.app_users WHERE LOWER(email) = %s;", (clean,)).fetchone()
-                    if row:
-                        d = dict(row)
-                        d["name"] = d.get("full_name") or d.get("username", "User")
-                        d["password_hash"] = d.get("hashed_password")
-                        d["google_id"] = d.get("google_sub")
-                        d["status"] = "active" if d.get("is_active", True) else "suspended"
-                        d["auth_provider"] = "google" if d.get("google_sub") else "email"
-                        return d
-                except Exception:
-                    pass
-                return None
-            return dict(row)
+            return dict(row) if row else None
 
     def get_user_by_id(self, user_id: str) -> Optional[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id):
+            return None
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM public.users WHERE id = %s;", (str(user_id),)).fetchone()
-            if not row:
-                try:
-                    row = conn.execute("SELECT * FROM public.app_users WHERE id = %s;", (str(user_id),)).fetchone()
-                    if row:
-                        d = dict(row)
-                        d["name"] = d.get("full_name") or d.get("username", "User")
-                        d["password_hash"] = d.get("hashed_password")
-                        d["google_id"] = d.get("google_sub")
-                        d["status"] = "active" if d.get("is_active", True) else "suspended"
-                        d["auth_provider"] = "google" if d.get("google_sub") else "email"
-                        return d
-                except Exception:
-                    pass
-                return None
-            return dict(row)
+            return dict(row) if row else None
 
     def get_user_by_google_sub(self, google_sub: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM public.users WHERE google_id = %s;", (str(google_sub),)).fetchone()
-            if not row:
-                try:
-                    row = conn.execute("SELECT * FROM public.app_users WHERE google_sub = %s;", (str(google_sub),)).fetchone()
-                    if row:
-                        d = dict(row)
-                        d["name"] = d.get("full_name") or d.get("username", "User")
-                        d["password_hash"] = d.get("hashed_password")
-                        d["google_id"] = d.get("google_sub")
-                        d["status"] = "active" if d.get("is_active", True) else "suspended"
-                        d["auth_provider"] = "google"
-                        return d
-                except Exception:
-                    pass
-                return None
-            return dict(row)
+            return dict(row) if row else None
 
     def create_user(self, user_data: Dict[str, Any]) -> Dict[str, Any]:
         with self._connect() as conn:
@@ -411,6 +354,8 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
         return user_data
 
     def update_user(self, user_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        if not self._is_valid_uuid(user_id):
+            return {}
         if not updates:
             return self.get_user_by_id(user_id) or {}
 
@@ -564,45 +509,20 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
 
     def get_session_by_token_hash(self, token_hash: str) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
-            try:
-                row = conn.execute("SELECT * FROM public.user_sessions_v2 WHERE token_hash = %s;", (token_hash,)).fetchone()
-                if row:
-                    return dict(row)
-            except Exception:
-                pass
-            try:
-                row = conn.execute("SELECT * FROM public.user_sessions WHERE token_hash = %s;", (token_hash,)).fetchone()
-                if row:
-                    return dict(row)
-            except Exception:
-                pass
-            return None
+            row = conn.execute("SELECT * FROM public.user_sessions_v2 WHERE token_hash = %s;", (token_hash,)).fetchone()
+            return dict(row) if row else None
 
     def revoke_session(self, token_hash: str) -> None:
         with self._connect() as conn:
-            try:
-                conn.execute("UPDATE public.user_sessions_v2 SET revoked_at = NOW() WHERE token_hash = %s;", (token_hash,))
-                conn.commit()
-            except Exception:
-                pass
-            try:
-                conn.execute("UPDATE public.user_sessions SET revoked_at = NOW() WHERE token_hash = %s;", (token_hash,))
-                conn.commit()
-            except Exception:
-                pass
+            conn.execute("UPDATE public.user_sessions_v2 SET revoked_at = NOW() WHERE token_hash = %s;", (token_hash,))
+            conn.commit()
 
     def revoke_all_user_sessions(self, user_id: str) -> None:
+        if not self._is_valid_uuid(user_id):
+            return
         with self._connect() as conn:
-            try:
-                conn.execute("UPDATE public.user_sessions_v2 SET revoked_at = NOW() WHERE user_id = %s;", (str(user_id),))
-                conn.commit()
-            except Exception:
-                pass
-            try:
-                conn.execute("UPDATE public.user_sessions SET revoked_at = NOW() WHERE user_id = %s;", (str(user_id),))
-                conn.commit()
-            except Exception:
-                pass
+            conn.execute("UPDATE public.user_sessions_v2 SET revoked_at = NOW() WHERE user_id = %s;", (str(user_id),))
+            conn.commit()
 
     def set_otp(
         self,
@@ -714,6 +634,8 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
         where_clauses = []
         params = []
         if user_id:
+            if not self._is_valid_uuid(user_id):
+                return []
             where_clauses.append("a.user_id = %s")
             params.append(str(user_id))
         if event_type:
@@ -743,6 +665,8 @@ class PostgresUserAuthStorage(UserAuthStorageInterface):
         where_clauses = []
         params = []
         if user_id:
+            if not self._is_valid_uuid(user_id):
+                return 0
             where_clauses.append("user_id = %s")
             params.append(str(user_id))
         if event_type:

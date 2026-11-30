@@ -94,6 +94,10 @@ const RP = (() => {
     try {
       res = await fetch(API_BASE + "/generate-with-files", {
         method: "POST",
+        credentials: "include",
+        headers: {
+          "X-Requested-With": "XMLHttpRequest"
+        },
         body: formData,
         signal,
       });
@@ -103,9 +107,9 @@ const RP = (() => {
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      let msg = "Something went wrong. Please try again.";
-      if (res.status === 503) msg = "The AI service is temporarily unavailable. Please try again.";
-      else if ((res.status === 400 || res.status === 422) && typeof data.detail === "string") msg = data.detail;
+      let msg = typeof data.detail === "string" ? data.detail : "Something went wrong. Please try again.";
+      if (res.status === 503 && !data.detail) msg = "The AI service is temporarily unavailable. Please try again.";
+      if (res.status === 401 && !data.detail) msg = "Please sign in to upload files.";
       throw Object.assign(new Error(msg), { status: res.status });
     }
     sessionId = data.session_id;

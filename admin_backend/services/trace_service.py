@@ -20,6 +20,7 @@ from admin_backend.models.traces import (
     RequestTrace,
     TraceFilter,
 )
+from admin_backend.storage.in_memory import InMemoryTraceStorage
 from admin_backend.storage.persistent import PersistentTraceStorage
 from admin_backend.storage.interfaces import TraceStorageInterface
 

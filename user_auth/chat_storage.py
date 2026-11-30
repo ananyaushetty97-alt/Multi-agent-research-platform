@@ -284,8 +284,68 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
     def __init__(self, dsn: Optional[str] = None):
         self._dsn = dsn or settings.postgres_dsn
 
+    @staticmethod
+    def _is_valid_uuid(val: Optional[str]) -> bool:
+        if not val:
+            return False
+        try:
+            uuid.UUID(str(val))
+            return True
+        except (ValueError, AttributeError, TypeError):
+            return False
+
     def _connect(self) -> psycopg.Connection:
         return psycopg.connect(self._dsn, connect_timeout=3, row_factory=dict_row)
+
+    def init_schema(self) -> None:
+        """Ensure chat_sessions, chat_messages, and report_reviews tables exist referencing public.users."""
+        with self._connect() as conn:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS public.chat_sessions (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    title VARCHAR(255) NOT NULL DEFAULT 'New Research',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated
+                    ON public.chat_sessions (user_id, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS public.chat_messages (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    session_id UUID NOT NULL REFERENCES public.chat_sessions(id) ON DELETE CASCADE,
+                    role VARCHAR(32) NOT NULL,
+                    content TEXT NOT NULL,
+                    search_results JSONB DEFAULT '[]'::jsonb,
+                    score JSONB,
+                    intent VARCHAR(64),
+                    seconds FLOAT,
+                    cached BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created
+                    ON public.chat_messages (session_id, created_at ASC);
+
+                CREATE TABLE IF NOT EXISTS public.report_reviews (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    user_id UUID REFERENCES public.users(id) ON DELETE SET NULL,
+                    session_id UUID REFERENCES public.chat_sessions(id) ON DELETE SET NULL,
+                    report_id VARCHAR(255) NOT NULL,
+                    topic VARCHAR(255),
+                    relevance INT NOT NULL CHECK (relevance >= 1 AND relevance <= 10),
+                    accuracy INT NOT NULL CHECK (accuracy >= 1 AND accuracy <= 10),
+                    clarity INT NOT NULL CHECK (clarity >= 1 AND clarity <= 10),
+                    comment VARCHAR(1000),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    CONSTRAINT uq_report_reviews_user_report UNIQUE (user_id, report_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_report_reviews_user
+                    ON public.report_reviews (user_id);
+                CREATE INDEX IF NOT EXISTS idx_report_reviews_created
+                    ON public.report_reviews (created_at DESC);
+            """)
+            conn.commit()
 
     def create_chat_session(self, user_id: str, title: str = "New Research", session_id: Optional[str] = None) -> Dict[str, Any]:
         sid = session_id or str(uuid.uuid4())
@@ -305,6 +365,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return res
 
     def list_chat_sessions(self, user_id: str) -> List[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id):
+            return []
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -324,6 +386,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return out
 
     def get_chat_session(self, user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id) or not self._is_valid_uuid(session_id):
+            return None
         with self._connect() as conn:
             s_row = conn.execute(
                 """
@@ -359,6 +423,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return res
 
     def rename_chat_session(self, user_id: str, session_id: str, title: str) -> Optional[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id) or not self._is_valid_uuid(session_id):
+            return None
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -378,6 +444,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return res
 
     def delete_chat_session(self, user_id: str, session_id: str) -> bool:
+        if not self._is_valid_uuid(user_id) or not self._is_valid_uuid(session_id):
+            return False
         with self._connect() as conn:
             cur = conn.execute(
                 """
@@ -450,6 +518,16 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             except Exception:
                 clean_session_id = None
 
+        effective_user_id: Optional[str] = None
+        if user_id and self._is_valid_uuid(user_id):
+            with self._connect() as chk_conn:
+                u_exists = chk_conn.execute(
+                    "SELECT 1 FROM public.users WHERE id = %s",
+                    (str(user_id),),
+                ).fetchone()
+                if u_exists:
+                    effective_user_id = str(user_id)
+
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -466,7 +544,7 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
                 RETURNING id, user_id, session_id, report_id, topic, relevance, accuracy, clarity, comment, created_at, updated_at
                 """,
                 (
-                    str(user_id),
+                    effective_user_id,
                     clean_session_id,
                     str(report_id),
                     topic[:255] if topic else None,
@@ -479,12 +557,14 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             conn.commit()
             res = dict(row)
             res["id"] = str(res["id"])
-            res["user_id"] = str(res["user_id"])
+            res["user_id"] = str(res["user_id"]) if res.get("user_id") else None
             if res.get("session_id"):
                 res["session_id"] = str(res["session_id"])
             return res
 
     def get_user_review(self, user_id: str, report_id: str) -> Optional[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id):
+            return None
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -498,12 +578,14 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
                 return None
             res = dict(row)
             res["id"] = str(res["id"])
-            res["user_id"] = str(res["user_id"])
+            res["user_id"] = str(res["user_id"]) if res.get("user_id") else None
             if res.get("session_id"):
                 res["session_id"] = str(res["session_id"])
             return res
 
     def list_user_reviews(self, user_id: str) -> List[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id):
+            return []
         with self._connect() as conn:
             rows = conn.execute(
                 """
@@ -518,7 +600,7 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             for r in rows:
                 d = dict(r)
                 d["id"] = str(d["id"])
-                d["user_id"] = str(d["user_id"])
+                d["user_id"] = str(d["user_id"]) if d.get("user_id") else None
                 if d.get("session_id"):
                     d["session_id"] = str(d["session_id"])
                 out.append(d)
@@ -529,10 +611,10 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             rows = conn.execute(
                 """
                 SELECT r.id, r.user_id, r.session_id, r.report_id, r.topic, r.relevance, r.accuracy, r.clarity, r.comment, r.created_at, r.updated_at,
-                       COALESCE(u.username, u.email, 'User') as reviewer_username,
+                       COALESCE(u.username, u.name, u.email, 'User') as reviewer_username,
                        u.email as reviewer_email
                 FROM public.report_reviews r
-                LEFT JOIN public.app_users u ON r.user_id = u.id
+                LEFT JOIN public.users u ON r.user_id = u.id
                 ORDER BY r.created_at DESC
                 LIMIT %s
                 """,
@@ -542,7 +624,7 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             for r in rows:
                 d = dict(r)
                 d["id"] = str(d["id"])
-                d["user_id"] = str(d["user_id"])
+                d["user_id"] = str(d["user_id"]) if d.get("user_id") else None
                 if d.get("session_id"):
                     d["session_id"] = str(d["session_id"])
                 d["overall"] = round((d["relevance"] + d["accuracy"] + d["clarity"]) / 3.0, 1)
@@ -550,6 +632,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return out
 
     def get_user_conversations_with_messages(self, user_id: str) -> List[Dict[str, Any]]:
+        if not self._is_valid_uuid(user_id):
+            return []
         with self._connect() as conn:
             s_rows = conn.execute(
                 """
@@ -585,6 +669,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return conversations
 
     def count_user_conversations(self, user_id: str) -> int:
+        if not self._is_valid_uuid(user_id):
+            return 0
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT COUNT(*) AS cnt FROM public.chat_sessions WHERE user_id = %s;",
@@ -593,6 +679,8 @@ class PostgresChatReviewStorage(ChatReviewStorageInterface):
             return row["cnt"] if row else 0
 
     def count_user_messages(self, user_id: str) -> int:
+        if not self._is_valid_uuid(user_id):
+            return 0
         with self._connect() as conn:
             row = conn.execute(
                 """

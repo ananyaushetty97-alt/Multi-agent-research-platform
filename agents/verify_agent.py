@@ -1,13 +1,19 @@
 from gateway.llm_gateway import call_llm
 from graph.state import ResearchState
 from agents.citation_utils import strip_sources
+from agents.history_utils import uploaded_files_context, select_relevant_file_excerpt
 
 
 def verify_agent(state: ResearchState) -> dict:
     results = state.get("search_results") or []
-    source_text = "\n\n".join(
+    files_content = uploaded_files_context(state)
+    parts = [
         f"[{i + 1}] {r['title']}\n{r['content'][:1500]}" for i, r in enumerate(results)
-    ) or "General knowledge grounding."
+    ]
+    if files_content:
+        excerpt = select_relevant_file_excerpt(files_content, state.get("report") or state.get("topic") or "", max_chars=8000)
+        parts.append(f"[Uploaded Document Content]\n{excerpt}")
+    source_text = "\n\n".join(parts) or "General knowledge grounding."
     body = strip_sources(state["report"])
 
     prompt = f"""You are checking a research report against its source material.

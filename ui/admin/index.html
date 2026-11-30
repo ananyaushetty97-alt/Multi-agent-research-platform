@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8"/>
@@ -41,22 +41,9 @@
           <span id="admin-gate-error-text">Not authorised. Access is restricted to authorized administrator accounts.</span>
         </div>
         <p style="font-size: 0.8125rem; color: var(--on-surface-variant, #3f4948); line-height: 1.5; margin: 0;">
-          Access to telemetry, evaluation scores, traces, and metrology control rails is restricted to verified administrators. Please authenticate with your authorized Google Admin account or your administrator username and password.
+          Access to telemetry, evaluation scores, traces, and metrology control rails is restricted to verified administrators. Please authenticate with your authorized Google Admin account.
         </p>
         <div id="googleAdminSignInBtnGate" style="min-height: 44px; display: flex; align-items: center; justify-content: center; width: 100%;"></div>
-        <div style="display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: var(--on-surface-variant, #3f4948);">
-          <span style="flex: 1; height: 1px; background: var(--outline-variant, #e0e0e0);"></span>
-          <span>or sign in with password</span>
-          <span style="flex: 1; height: 1px; background: var(--outline-variant, #e0e0e0);"></span>
-        </div>
-        <form id="adminPasswordLoginForm" style="display: flex; flex-direction: column; gap: 0.75rem;" autocomplete="on">
-          <input class="form-input" id="adminPasswordLoginUsername" type="text" placeholder="Admin username" required autocomplete="username" />
-          <input class="form-input" id="adminPasswordLoginPassword" type="password" placeholder="Password" required autocomplete="current-password" />
-          <button type="submit" class="btn-header-action" id="adminPasswordLoginButton" style="width: 100%; justify-content: center; padding: 0.6rem 1rem;">
-            <span class="material-symbols-outlined text-[16px]">login</span>
-            <span>Sign In</span>
-          </button>
-        </form>
         <div style="border-top: 1px solid var(--outline-variant, #e0e0e0); padding-top: 1rem; display: flex; align-items: center; justify-content: space-between;">
           <span style="font-size: 0.75rem; color: var(--on-surface-variant, #3f4948);">Not an administrator?</span>
           <a href="../user/index.html?mode_switch=admin_to_user" style="font-size: 0.8125rem; color: var(--primary, #005151); font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
@@ -1483,6 +1470,71 @@
           </button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: HUMAN REVIEW SUBMISSION ==================== -->
+  <div class="modal-backdrop" id="humanReviewModal">
+    <div class="modal-dialog" style="max-width: 560px;">
+      <div class="login-modal-header">
+        <div class="login-brand-group">
+          <div class="brand-icon" style="background-color: var(--primary-container); color: #ffffff;">
+            <span class="material-symbols-outlined text-[20px]">rate_review</span>
+          </div>
+          <div>
+            <h3 class="login-modal-title">Submit Human Expert Review</h3>
+            <p class="login-modal-subtitle">Calibrate pipeline LLM-as-a-judge scoring with ground truth</p>
+          </div>
+        </div>
+        <button class="icon-btn" data-close-modal type="button" title="Close">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+
+      <form id="humanReviewForm" class="login-modal-body" onsubmit="return false;">
+        <div class="form-group">
+          <label class="form-label" for="hrTopicInput">Research Inquiry Topic</label>
+          <div class="form-input-wrapper">
+            <input id="hrTopicInput" type="text" class="form-input" placeholder="e.g. Quantum Error Mitigation Review" required />
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem;">
+          <div class="form-group">
+            <label class="form-label" for="hrRelInput">Relevance (1-10)</label>
+            <div class="form-input-wrapper">
+              <input id="hrRelInput" type="number" min="1" max="10" step="1" value="9" class="form-input" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="hrAccInput">Accuracy (1-10)</label>
+            <div class="form-input-wrapper">
+              <input id="hrAccInput" type="number" min="1" max="10" step="1" value="9" class="form-input" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="hrClaInput">Clarity (1-10)</label>
+            <div class="form-input-wrapper">
+              <input id="hrClaInput" type="number" min="1" max="10" step="1" value="9" class="form-input" required />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="hrNotesInput">Feedback Notes &amp; Critique</label>
+          <textarea id="hrNotesInput" rows="3" class="form-input" style="height: auto; padding: 0.625rem; resize: vertical;" placeholder="Add qualitative critique on hallucinations, citations..."></textarea>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <input id="hrRerunCheckbox" type="checkbox" style="cursor: pointer;" />
+          <label for="hrRerunCheckbox" style="font-size: 0.75rem; color: var(--on-surface); cursor: pointer;">Flag inquiry for pipeline automated re-run</label>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color);">
+          <button data-close-modal class="btn-header-action" type="button">Cancel</button>
+          <button type="submit" class="btn-new-inquiry" style="width: auto; padding: 0.5rem 1rem;">Submit Review</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -14,6 +14,7 @@ from admin_backend.models.metrics import (
     MetricsSummary,
     RequestMetric,
 )
+from admin_backend.storage.in_memory import InMemoryMetricStorage
 from admin_backend.storage.persistent import PersistentMetricStorage
 from admin_backend.storage.interfaces import MetricStorageInterface
 

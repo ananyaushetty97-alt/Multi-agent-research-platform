@@ -1,6 +1,14 @@
+import re
 from gateway.llm_gateway import call_llm
 from graph.state import ResearchState
 from agents.history_utils import last_report_entry
+
+_MODIFY_INTENT_RE = re.compile(
+    r"\b(elaborate|expand|lengthen|shorten|condense|abridge|rewrite|rephrase|restructure|"
+    r"make\s+(it|the\s+report)\s+(shorter|longer|more\s+concise|more\s+detailed)|"
+    r"add\s+more\s+detail|flesh\s+out)\b",
+    re.IGNORECASE,
+)
 
 
 def router_agent(state: ResearchState) -> dict:
@@ -9,6 +17,10 @@ def router_agent(state: ResearchState) -> dict:
     # No report yet in this conversation: it can only be new research (no AI call needed)
     if not last_report_entry(history):
         return {"intent": "new_research"}
+
+    # Fast deterministic routing for explicit report-modification requests
+    if _MODIFY_INTENT_RE.search(state.get("topic") or ""):
+        return {"intent": "modify"}
 
     recent = "\n".join(f"{h['role']}: {h['content'][:200]}" for h in history[-6:])
     prompt = f"""Conversation so far:

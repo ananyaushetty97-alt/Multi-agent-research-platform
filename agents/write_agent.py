@@ -57,7 +57,7 @@ Write the comprehensive research report now."""
     body = call_llm(
         prompt,
         system_prompt=system_prompt,
-        max_tokens=900,
+        max_tokens=1800,
     )
     clean_body = sanitize_report(body)
     return {
